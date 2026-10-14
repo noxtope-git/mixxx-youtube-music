@@ -139,6 +139,13 @@ SoundSourceYouTubeMusic (C++) -> decodifica .ytmusic (arrastrar URLs)
 
 ## Solución de problemas
 
+- **No descarga un video ("Sign in to confirm your age")**: es un video
+  restringido por edad y YouTube exige iniciar sesión. Exporta tus cookies a
+  un archivo `cookies.txt` (formato Netscape) y déjalo en la carpeta de caché
+  (o apunta la variable `YTMIXX_COOKIES` a él). Con la extensión
+  "Get cookies.txt LOCALLY" en Chrome/Firefox es un clic. yt-dlp también
+  intenta usar las cookies de tu navegador (chrome/edge/firefox), pero en
+  navegadores recientes puede fallar la desencriptación (DPAPI).
 - **`load` no carga nada**: comprueba que Mixxx esté abierto (el puente lo
   detecta y te avisa) y que `YTMIXX_COMMAND_FILE` apunte al mismo
   `youtube_load.json` que vigila `ExternalTrackLoader`.

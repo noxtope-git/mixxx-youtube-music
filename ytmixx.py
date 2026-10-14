@@ -322,32 +322,76 @@ def _embed_tags(path: Path, title: str, artist: str) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def _cookies_file() -> Optional[str]:
+    """Return the path to a cookies.txt file, if available.
+
+    Age-restricted videos require authentication. The most reliable way is a
+    `cookies.txt` exported from your browser (Netscape format). Look for it at
+    `YTMIXX_COOKIES` (env var) or `<cache>/cookies.txt`.
+    """
+    env = os.environ.get("YTMIXX_COOKIES")
+    if env:
+        p = Path(env).expanduser()
+        if p.exists():
+            return str(p)
+        return None
+    p = _cache_dir() / "cookies.txt"
+    return str(p) if p.exists() else None
+
+
 def download(identifier: str, embed: bool = True) -> Optional[dict]:
     """Download audio for `identifier` (query / URL / ID) and return info."""
     cache = _cache_dir()
     # If it's not a URL or bare video ID, treat it as a search query and
     # download the top result.
     target = identifier if _extract_id(identifier) else f"ytsearch1:{identifier}"
-    opts = {
-        "format": "bestaudio[ext=m4a]/bestaudio/best",
-        "outtmpl": str(cache / "%(id)s.%(ext)s"),
-        "quiet": True,
-        "no_warnings": True,
-        "noplaylist": True,
-        "paths": {"home": str(cache)},
-        "retries": 5,
-        "fragment_retries": 5,
-        "socket_timeout": 60,
-    }
-    try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(target, download=True)
-            if info.get("_type") == "playlist":
-                entries = info.get("entries") or []
-                info = entries[0] if entries else {}
-            path = Path(ydl.prepare_filename(info))
-    except yt_dlp.utils.DownloadError as e:
-        print(f"Error de descarga: {e}", file=sys.stderr)
+
+    def _opts(mode: str, value: Optional[str]) -> dict:
+        o = {
+            "format": "bestaudio[ext=m4a]/bestaudio/best",
+            "outtmpl": str(cache / "%(id)s.%(ext)s"),
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": True,
+            "paths": {"home": str(cache)},
+            "retries": 5,
+            "fragment_retries": 5,
+            "socket_timeout": 60,
+        }
+        if mode == "browser":
+            # This yt-dlp version expects a tuple
+            # (browser_name, profile, keyring, container).
+            o["cookiesfrombrowser"] = (value,)
+        elif mode == "file":
+            o["cookiefile"] = value
+        return o
+
+    # Authentication priority:
+    #   1. cookies.txt file (most reliable for age-restricted videos)
+    #   2. browser cookies (chrome/edge/firefox)
+    #   3. no cookies
+    cookies_file = _cookies_file()
+    attempts = (([("file", cookies_file)] if cookies_file else [])
+            + [("browser", "chrome"), ("browser", "edge"), ("browser", "firefox")]
+            + [("none", None)])
+
+    info = None
+    path = None
+    last_error = None
+    for mode, value in attempts:
+        try:
+            with yt_dlp.YoutubeDL(_opts(mode, value)) as ydl:
+                info = ydl.extract_info(target, download=True)
+                if info.get("_type") == "playlist":
+                    entries = info.get("entries") or []
+                    info = entries[0] if entries else {}
+                path = Path(ydl.prepare_filename(info))
+            break
+        except Exception as e:  # includes DownloadError and cookie errors
+            last_error = e
+            continue
+    if info is None or path is None:
+        print(f"Error de descarga: {last_error}", file=sys.stderr)
         return None
     if not path.exists():
         # ext may have differed (e.g. webm fallback) -> glob by id.
