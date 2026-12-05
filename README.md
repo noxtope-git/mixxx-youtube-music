@@ -157,3 +157,36 @@ SoundSourceYouTubeMusic (C++) -> decodifica .ytmusic (arrastrar URLs)
 - **Descarga falla**: `python -m pip install -U yt-dlp`.
 - **No suena por los auriculares**: en Mixxx → Preferencias → Sonido, elige
   WASAPI y tu dispositivo de salida (los Bluetooth suelen requerir 48000 Hz).
+
+## Descargar un set completo (dj-set)
+
+`dj-set/download_set.sh` baja una lista de pistas (`tracks.txt`, una por
+línea con formato `NN - URL`) en el mejor audio disponible, las numera y
+genera un `.m3u` ordenado:
+
+```bash
+bash download_set.sh               # mejor bitrate real (m4a/opus)
+bash download_set.sh --format dj   # WAV 44.1 kHz 16-bit para pinchar
+bash download_set.sh --format dj --dj-flac
+```
+
+Pon un `cookies.txt` (formato Netscape) junto al script para desbloquear
+AAC 256 kbps con cookies de YouTube Music Premium. Requiere `yt-dlp` y
+`ffmpeg`. Probado con un set de 28 pistas (28/28 sin fallos).
+
+## Mapeo "Pastis" del Numark Mixtrack Platinum (controller)
+
+Variante local del preset de fábrica con sistema de loops lineal:
+
+- **DOUBLE (2x)**: la 1.ª pulsación crea un loop de **2 beats** cuantizado
+  al beatgrid; las siguientes alargan **+2 beats en caliente** (2, 4, 6,
+  8, ...) sin cortar la reproducción.
+- **RELOOP/EXIT**: borrado total del loop (`loop_remove`) — desactiva,
+  borra los marcadores y la pista sigue sonando.
+- `quantize=1` en los 4 decks al arrancar.
+
+Instalación: copia los dos archivos de `controller/` a la carpeta de
+mapeos de usuario de Mixxx (Windows: `%LOCALAPPDATA%\Mixxx\controllers\`),
+junto a `lodash.mixxx.js` y `midi-components-0.0.js` (cópalos también de
+`C:\Program Files\Mixxx\controllers` a esa carpeta) y selecciónalo en
+Preferencias → Controladores.
