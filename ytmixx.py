@@ -139,6 +139,9 @@ def is_mixxx_running() -> bool:
 
 
 def _thumbnail_url(video_id: str) -> str:
+    """YouTube thumbnail URL; empty for non-YouTube (e.g. SoundCloud) ids."""
+    if not video_id or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        return ""
     return f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg"
 
 
@@ -287,6 +290,7 @@ def _search_ytdlp(query: str, limit: int) -> list:
             "title": e.get("title") or "Unknown",
             "artist": e.get("channel") or e.get("uploader") or "",
             "duration": e.get("duration"),
+            "url": e.get("url") or "",
         })
     return out
 
@@ -322,6 +326,31 @@ def _embed_tags(path: Path, title: str, artist: str) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def _remux_webm_to_opus(path: Path) -> Path:
+    """Losslessly remux an opus-in-webm download into a .opus file.
+
+    YouTube serves its best free audio (Opus ~160 kbps) inside a .webm
+    container that Mixxx cannot open. Remuxing with `ffmpeg -c copy` moves
+    the exact same audio stream into an Ogg Opus file, which Mixxx plays
+    natively (file type "opus", provider libopusfile). No re-encode, no
+    quality loss.
+    """
+    if path.suffix.lower() != ".webm" or not shutil.which("ffmpeg"):
+        return path
+    out = path.with_suffix(".opus")
+    tmp = path.with_name(path.stem + ".remux.opus")
+    cmd = ["ffmpeg", "-y", "-loglevel", "error",
+           "-i", str(path), "-map", "0:a:0", "-c", "copy", str(tmp)]
+    try:
+        subprocess.run(cmd, check=True, timeout=120)
+        tmp.replace(out)
+        path.unlink(missing_ok=True)
+        return out
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        return path
+
+
 def _cookies_file() -> Optional[str]:
     """Return the path to a cookies.txt file, if available.
 
@@ -339,16 +368,33 @@ def _cookies_file() -> Optional[str]:
     return str(p) if p.exists() else None
 
 
+def _is_direct_target(identifier: str) -> bool:
+    """True if the identifier is a direct URL or a yt-dlp search prefix."""
+    if identifier.startswith(("http://", "https://")):
+        return True
+    # yt-dlp search prefixes like "ytsearch5:", "scsearch10:" (SoundCloud)
+    head = identifier.split(":", 1)[0]
+    return head.lower().endswith("search")
+
+
 def download(identifier: str, embed: bool = True) -> Optional[dict]:
     """Download audio for `identifier` (query / URL / ID) and return info."""
     cache = _cache_dir()
     # If it's not a URL or bare video ID, treat it as a search query and
     # download the top result.
-    target = identifier if _extract_id(identifier) else f"ytsearch1:{identifier}"
+    if _extract_id(identifier) or _is_direct_target(identifier):
+        target = identifier
+    else:
+        target = f"ytsearch1:{identifier}"
 
     def _opts(mode: str, value: Optional[str]) -> dict:
         o = {
-            "format": "bestaudio[ext=m4a]/bestaudio/best",
+            # Best possible audio: sort purely by audio bitrate so we grab
+            # the highest-quality stream available (Opus ~160 kbps for free,
+            # AAC 256 kbps with YouTube Music premium cookies) instead of
+            # settling for the old 128 kbps m4a preference.
+            "format": "bestaudio/best",
+            "format_sort": ["abr"],
             "outtmpl": str(cache / "%(id)s.%(ext)s"),
             "quiet": True,
             "no_warnings": True,
@@ -399,6 +445,7 @@ def download(identifier: str, embed: bool = True) -> Optional[dict]:
         path = matches[0] if matches else None
     if not path:
         return None
+    path = _remux_webm_to_opus(path)
     title = info.get("title") or path.stem
     artist = (info.get("artist") or info.get("uploader") or info.get("channel") or "")
     if embed:
@@ -415,7 +462,7 @@ def download(identifier: str, embed: bool = True) -> Optional[dict]:
         "path": str(path),
         "duration": info.get("duration"),
         "bpm": bpm,
-        "thumbnail": _thumbnail_url(video_id),
+        "thumbnail": info.get("thumbnail") or _thumbnail_url(video_id),
     }
 
 
@@ -495,7 +542,12 @@ def mix_tracks(identifier: str, limit: int = 0) -> list:
             info = ydl.extract_info(identifier, download=False)
     except yt_dlp.utils.DownloadError:
         return []
-    entries = info.get("entries") or []
+    # A direct track URL (e.g. a single YouTube/SoundCloud video) is not a
+    # playlist: use the track itself as the only entry.
+    if info.get("_type") == "playlist":
+        entries = info.get("entries") or []
+    else:
+        entries = [info] if info.get("id") else []
     out = []
     for e in entries:
         if not e or not e.get("id"):
@@ -505,6 +557,7 @@ def mix_tracks(identifier: str, limit: int = 0) -> list:
             "title": e.get("title") or "Unknown",
             "artist": e.get("channel") or e.get("uploader") or "",
             "duration": e.get("duration"),
+            "url": e.get("webpage_url") or e.get("url") or "",
         })
         if limit and len(out) >= limit:
             break
@@ -759,7 +812,7 @@ select{flex:1;background:#222;color:#eee}
 .filter input{width:75px;margin:0}
 .filter label{color:#aaa;font-size:.85rem;white-space:nowrap}
 .result{display:flex;justify-content:space-between;align-items:center;padding:.5rem;border-bottom:1px solid #333;gap:.5rem}
-.result .thumb{width:56px;height:56px;object-fit:cover;border-radius:4px;flex:0 0 56px}
+.result .thumb{width:56px;height:56px;object-fit:cover;border-radius:4px;flex:0 0 56px;background:#222}
 .result .meta{flex:1;min-width:0}
 .result .meta b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.95rem}
 .result .meta small{color:#aaa;font-size:.8rem}
@@ -831,7 +884,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 function isMix(q){
   q=q.trim();
   if(!q)return false;
-  if(/^https?:\/\//i.test(q)&&/youtube|youtu\.be/i.test(q))return true;
+  if(/^https?:\/\//i.test(q)&&/youtube|youtu\.be|soundcloud\.com/i.test(q))return true;
   if(/list=/.test(q))return true;
   if(/^(PL|RD|OLAK|UU|FL|AA|LL)[A-Za-z0-9_-]{5,}/.test(q))return true;
   return false;
@@ -839,12 +892,14 @@ function isMix(q){
 function row(x){
   const bpm=x.bpm?Math.round(x.bpm):null;
   const badge=bpm?`<span class="bpm">${bpm} BPM</span>`:'<span class="bpm none">- BPM</span>';
+  const uid=x.url||x.id;
+  const thumb=x.thumbnail?`<img class="thumb" src="${esc(x.thumbnail)}" alt="">`:'<div class="thumb"></div>';
   return `<div class="result" data-bpm="${bpm===null?'':bpm}">
-    <img class="thumb" src="${esc(x.thumbnail||'')}" alt="">
+    ${thumb}
     <div class="meta"><b>${esc(x.title)}</b><small>${esc(x.artist)} (${x.duration})</small>${badge}</div>
-    <div class="actions"><button class="like" title="Guardar en playlist" onclick="doSave('${esc(x.id)}')">&#9829;</button>
-    <button class="deck1" onclick="doLoad('${esc(x.id)}',1)">Deck 1</button>
-    <button class="deck2" onclick="doLoad('${esc(x.id)}',2)">Deck 2</button></div></div>`;
+    <div class="actions"><button class="like" title="Guardar en playlist" onclick="doSave('${esc(uid)}')">&#9829;</button>
+    <button class="deck1" onclick="doLoad('${esc(uid)}',1)">Deck 1</button>
+    <button class="deck2" onclick="doLoad('${esc(uid)}',2)">Deck 2</button></div></div>`;
 }
 function renderSlice(){
   const o=document.getElementById('out');
@@ -1060,6 +1115,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "duration": _fmt_dur(r.get("duration")),
                 "bpm": get_cached_bpm(r["id"]),
                 "thumbnail": _thumbnail_url(r["id"]),
+                "url": r.get("url") or "",
             } for r in search(q, limit=limit)])
         elif parsed.path == "/mix":
             q = parse_qs(parsed.query).get("q", [""])[0]
@@ -1072,6 +1128,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "duration": _fmt_dur(r.get("duration")),
                 "bpm": get_cached_bpm(r["id"]),
                 "thumbnail": _thumbnail_url(r["id"]),
+                "url": r.get("url") or "",
             } for r in mix_tracks(q, limit=limit)])
         elif parsed.path == "/load":
             q = parse_qs(parsed.query).get("q", [""])[0]

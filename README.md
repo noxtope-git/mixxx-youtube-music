@@ -66,7 +66,8 @@ Los botones de deck escriben un archivo de comandos que Mixxx solo entiende si
 tienes compilada la parte C++ (`ExternalTrackLoader`). Ver la sección
 "Integración C++" más abajo.
 
-**Sin la parte C++**: puedes usar `get` (descargar) y arrastrar el `.m4a` de la
+**Sin la parte C++**: puedes usar `get` (descargar) y arrastrar el archivo
+descargado (`.m4a` o `.opus`, según cuál sea el mejor audio disponible) de la
 carpeta de descargas a un deck manualmente.
 
 ---
@@ -132,7 +133,7 @@ directamente en Mixxx. Requiere recompilar Mixxx.
 ```
 Web UI (navegador)  ->  ytmixx.py serve
   Buscar           ->  yt-dlp / ytmusicapi
-  Deck 1 / Deck 2  ->  descarga m4a + escribe youtube_load.json
+  Deck 1 / Deck 2  ->  descarga el mejor audio (m4a/opus) + escribe youtube_load.json
 ExternalTrackLoader (C++)  ->  detecta el JSON -> carga la pista en el deck
 SoundSourceYouTubeMusic (C++) -> decodifica .ytmusic (arrastrar URLs)
 ```
